@@ -89,6 +89,30 @@ check *ARGS: _stage
 update:
   nix flake update axon --flake {{flake}}
 
+# Move axon to its newest commit, commit and push the lock, deploy the servers and switch here
+[group("flake")]
+upgrade:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  cd {{flake}}
+  if [ -n "$(git status --porcelain)" ]; then
+    echo "just upgrade: commit first, so the lock's commit holds only the lock" >&2
+    exit 1
+  fi
+  git pull --ff-only
+  nix flake update axon --flake .
+  if git diff --quiet flake.lock; then
+    echo "axon is already at its newest commit."
+    exit 0
+  fi
+  nix flake check .
+  git commit -m "chore: update axon" flake.lock
+  just deploy
+  # deploy already switched this host if it is a server
+  if [ "$(nix eval --raw '.#nixosConfigurations.{{host}}.config.axon.host.class')" != server ]; then
+    nh os switch --ask .
+  fi
+
 # Format, then offer to remove dead code
 [group("flake")]
 fmt:
