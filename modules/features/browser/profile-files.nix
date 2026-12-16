@@ -70,7 +70,8 @@
       systemd.user.services.zen-declared-changed = {
         Unit.Description = "Copy Zen's changed profile files in once it is closed";
         Service = {
-          Type = "oneshot";
+          # not oneshot: a switch that restarts it would wait for Zen to close and time out
+          Type = "exec";
           ExecStart = "${lib.getExe load} ${lib.escapeShellArg profilesPath} wait";
         };
       };
