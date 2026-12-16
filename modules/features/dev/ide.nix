@@ -32,8 +32,8 @@
       # installed globally, so Rider loads projects however it's started
       environment.systemPackages = [
         dotnet
-        (withPlugins "rider" common)
-        (withPlugins "webstorm" common)
+        (withPlugins pkgs.rider common)
+        (withPlugins pkgs.webstorm common)
       ];
       environment.sessionVariables = {
         DOTNET_ROOT = "${dotnet}/share/dotnet";

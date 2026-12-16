@@ -24,5 +24,6 @@ just  # list everything
 just switch  # rebuild and activate
 just check  # evaluate every host
 just update  # move to the newest axon
+just upgrade  # that, committed and pushed, the servers deployed, this host switched
 just docs  # the host.toml / cluster.toml reference
 ```

@@ -34,7 +34,7 @@ machine booted from the NixOS installer USB, the cluster repo has to be on the s
 there; keep it off public places, it holds the secrets) and the machine online (Wi-Fi: `nmtui`);
 where flakes are off, run `nix --extra-experimental-features 'nix-command flakes' run .#install`.
 
-In the cluster repo, `just` lists the everyday commands (switch, deploy, check, update, secrets,
+In the cluster repo, `just` lists the everyday commands (switch, deploy, check, update, upgrade, secrets,
 docs).
 
 ## Post-quantum keys: moving an existing host
