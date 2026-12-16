@@ -35,10 +35,12 @@ LOCALE=""
 KEYBOARD=""
 KEYBOARD_VARIANT=""
 SYNC_ID=""
-# where the config puts the host key, the user's home, key and checkout, and their owner (hostPlaces)
+# where the config puts the host's keys, the user's home, keys and checkout, and their owner (hostPlaces)
 HOST_KEY_PATH=""
+HOST_AGE_KEY_PATH=""
 USER_HOME=""
 USER_KEY_PATH=""
+USER_AGE_KEY_PATH=""
 REPO_DIR=""
 OWNER=""
 # where the config keeps Syncthing's keys (hostPlaces), and where they were staged
@@ -174,7 +176,7 @@ fetchSyncKeys() {
   fetchRoot "$1/key.pem" "$TEMP_DIR/syncthing/key.pem"
 }
 
-# from the host's config: the host key, the user's home, key, checkout and uid:gid; Syncthing's config
+# from the host's config: the host's keys, the user's home, keys, checkout and uid:gid; Syncthing's config
 # dir, its persistence root (/persist or the appdata space) and that root's filesystem, or none
 hostPlaces() {
   local json
@@ -193,7 +195,9 @@ hostPlaces() {
     {
       inherit (c.axon) home repo;
       hostKey = (builtins.head c.services.openssh.hostKeys).path;
+      hostAgeKey = c.sops.age.keyFile;
       userKey = c.sops.secrets."user/private-key".path;
+      userAgeKey = c.sops.secrets."user/age-key".path;
       owner = toString user.uid + ":" + toString (builtins.getAttr user.group c.users.groups).gid;
       sync =
         if roots == [ ] then
@@ -215,8 +219,10 @@ hostPlaces() {
           };
     }')" || return 1
   HOST_KEY_PATH="$(jq -r .hostKey <<< "$json")"
+  HOST_AGE_KEY_PATH="$(jq -r .hostAgeKey <<< "$json")"
   USER_HOME="$(jq -r .home <<< "$json")"
   USER_KEY_PATH="$(jq -r .userKey <<< "$json")"
+  USER_AGE_KEY_PATH="$(jq -r .userAgeKey <<< "$json")"
   REPO_DIR="$(jq -r .repo <<< "$json")"
   OWNER="$(jq -r .owner <<< "$json")"
   SYNC_DIR="$(jq -r '.sync.dir // empty' <<< "$json")"
@@ -751,18 +757,27 @@ gatherRole() {
 
 # ssh-keygen stops at an existing key file, and a leftover one would be taken as this host's
 clearKeys() {
-  rm -rf "$TEMP_DIR"/ssh_host_ed25519_key "$TEMP_DIR"/ssh_host_ed25519_key.pub \
-    "$TEMP_DIR"/id_ed25519 "$TEMP_DIR"/id_ed25519.pub "$TEMP_DIR/syncthing"
+  rm -rf "$TEMP_DIR"/ssh_host_ed25519_key "$TEMP_DIR"/ssh_host_ed25519_key.pub "$TEMP_DIR/age.key" \
+    "$TEMP_DIR"/id_ed25519 "$TEMP_DIR"/id_ed25519.pub "$TEMP_DIR/user-age.key" "$TEMP_DIR/syncthing"
 }
 
-# whether the host key in $TEMP_DIR opens secrets.json, with no other key sops would also try
-opensSecrets() {
-  chmod 600 "$TEMP_DIR/ssh_host_ed25519_key"
+# whether the age identity $1 opens secrets.json, with no other key sops would also try
+decrypts() {
   env -u SOPS_AGE_KEY_FILE -u SOPS_AGE_KEY_CMD \
     -u SOPS_AGE_SSH_PRIVATE_KEY_FILE -u SOPS_AGE_SSH_PRIVATE_KEY_CMD \
-    HOME="$TEMP_DIR" XDG_CONFIG_HOME="$TEMP_DIR" \
-    SOPS_AGE_KEY="$(ssh-to-age -private-key -i "$TEMP_DIR/ssh_host_ed25519_key" 2>/dev/null)" \
+    HOME="$TEMP_DIR" XDG_CONFIG_HOME="$TEMP_DIR" SOPS_AGE_KEY="$1" \
     sops --decrypt "$FLAKE/hosts/$HOSTNAME/secrets.json" &>/dev/null
+}
+
+# whether the host's age key in $TEMP_DIR opens secrets.json
+opensSecrets() {
+  chmod 600 "$TEMP_DIR/ssh_host_ed25519_key"
+  [[ -s $TEMP_DIR/age.key ]] && decrypts "$(< "$TEMP_DIR/age.key")"
+}
+
+# whether the SSH host key in $TEMP_DIR opens it: a file from before age keys
+opensWithSshKey() {
+  decrypts "$(ssh-to-age -private-key -i "$TEMP_DIR/ssh_host_ed25519_key" 2>/dev/null)"
 }
 
 # an existing host's keys, from an unfinished run or the old system, kept only if they open secrets.json
@@ -776,8 +791,8 @@ preserveIdentity() {
     return 0
   fi
 
-  if [[ -s $(keepDir)/ssh_host_ed25519_key ]]; then
-    cp "$(keepDir)/ssh_host_ed25519_key" "$TEMP_DIR/"
+  if [[ -s $(keepDir)/ssh_host_ed25519_key && -s $(keepDir)/age.key ]]; then
+    cp "$(keepDir)/ssh_host_ed25519_key" "$(keepDir)/age.key" "$TEMP_DIR/"
     if [[ -d $(keepDir)/syncthing ]]; then cp -r "$(keepDir)/syncthing" "$TEMP_DIR/"; fi
     if opensSecrets; then
       PRESERVE=true
@@ -794,17 +809,21 @@ preserveIdentity() {
     return 0
   fi
   if ! opensSecrets; then
-    logWarn "The old system's host key doesn't open secrets.json, keys are regenerated"
+    # new keys would start secrets.json over
+    if opensWithSshKey; then
+      die "hosts/$HOSTNAME/secrets.json: encrypted to the SSH host key; migrate it first (README)"
+    fi
+    logWarn "The old system's host keys don't open secrets.json, keys are regenerated"
     clearKeys
     return 0
   fi
   PRESERVE=true
-  logInfo "Recovered the host key"
+  logInfo "Recovered the host keys"
 }
 
-# the old system's host key and Syncthing keys, into $TEMP_DIR; a warning says why when there are none
+# the old system's host keys and Syncthing keys, into $TEMP_DIR; a warning says why when there are none
 fetchOldKeys() {
-  local key="$TEMP_DIR/ssh_host_ed25519_key" part mnt="$TEMP_DIR/oldroot" syncing=false
+  local key="$TEMP_DIR/ssh_host_ed25519_key" age="$TEMP_DIR/age.key" part mnt="$TEMP_DIR/oldroot" syncing=false
 
   mkdir -p "$TEMP_DIR/syncthing"
 
@@ -825,6 +844,7 @@ fetchOldKeys() {
       return 0
     fi
     fetchRoot /persist/etc/ssh/ssh_host_ed25519_key "$key"
+    fetchRoot /persist/var/lib/sops-nix/key.txt "$age"
     if [[ $syncing == true ]]; then
       # the running system has them at their own path, wherever it persists them
       fetchSyncKeys "$SYNC_DIR"
@@ -855,6 +875,7 @@ fetchOldKeys() {
       return 0
     fi
     fetchRoot "$mnt/etc/ssh/ssh_host_ed25519_key" "$key"
+    fetchRoot "$mnt/var/lib/sops-nix/key.txt" "$age"
     if [[ $syncing == true && $SYNC_ROOT == /persist ]]; then
       fetchSyncKeys "$mnt$SYNC_DIR"
     fi
@@ -1222,35 +1243,37 @@ generate() {
       > "$TEMP_DIR/ssh_host_ed25519_key.pub"
   else
     run ssh-keygen -q -t ed25519 -N "" -C "root@$HOSTNAME" -f "$TEMP_DIR/ssh_host_ed25519_key"
+    run age-keygen -pq -o "$TEMP_DIR/age.key"
   fi
 
-  HOST_AGE="$(ssh-to-age < "$TEMP_DIR/ssh_host_ed25519_key.pub")"
+  HOST_AGE="$(age-keygen -y "$TEMP_DIR/age.key")"
   HOST_KEY="$(< "$TEMP_DIR/ssh_host_ed25519_key.pub")"
 
   logInfo "Host fingerprint: $(ssh-keygen -lf "$TEMP_DIR/ssh_host_ed25519_key.pub")"
 
   if [[ $PRESERVE == true ]]; then
-    # the user key is itself a secret, so the host key is enough to recover it
-    SOPS_AGE_KEY="$(ssh-to-age -private-key -i "$TEMP_DIR/ssh_host_ed25519_key")"
-    export SOPS_AGE_KEY
-
-    sops --decrypt "$FLAKE/hosts/$HOSTNAME/secrets.json" \
-      | jq -je '.user["private-key"]' > "$TEMP_DIR/id_ed25519"
-    chmod 600 "$TEMP_DIR/id_ed25519"
+    # the user's keys are themselves secrets, so the host's age key is enough to recover them
+    local plain
+    plain="$(SOPS_AGE_KEY="$(< "$TEMP_DIR/age.key")" sops --decrypt "$FLAKE/hosts/$HOSTNAME/secrets.json")"
+    jq -je '.user["private-key"]' <<< "$plain" > "$TEMP_DIR/id_ed25519"
+    jq -je '.user["age-key"]' <<< "$plain" > "$TEMP_DIR/user-age.key" \
+      || die "hosts/$HOSTNAME/secrets.json: no user/age-key; migrate it first (README)"
+    chmod 600 "$TEMP_DIR/id_ed25519" "$TEMP_DIR/user-age.key"
 
     printf '%s %s@%s\n' "$(ssh-keygen -y -f "$TEMP_DIR/id_ed25519" | cut -d' ' -f1,2)" "$USERNAME" "$HOSTNAME" \
       > "$TEMP_DIR/id_ed25519.pub"
   else
     run ssh-keygen -q -t ed25519 -N "" -C "$USERNAME@$HOSTNAME" -f "$TEMP_DIR/id_ed25519"
+    run age-keygen -pq -o "$TEMP_DIR/user-age.key"
   fi
 
-  USER_AGE="$(ssh-to-age < "$TEMP_DIR/id_ed25519.pub")"
+  USER_AGE="$(age-keygen -y "$TEMP_DIR/user-age.key")"
   USER_KEY="$(< "$TEMP_DIR/id_ed25519.pub")"
 
   logInfo "User fingerprint: $(ssh-keygen -lf "$TEMP_DIR/id_ed25519.pub")"
 
-  # the new user key opens secrets.json from here on (editing, the feature secrets)
-  SOPS_AGE_KEY="$(ssh-to-age -private-key -i "$TEMP_DIR/id_ed25519")"
+  # the user's age key opens secrets.json from here on (editing, the feature secrets)
+  SOPS_AGE_KEY="$(< "$TEMP_DIR/user-age.key")"
   export SOPS_AGE_KEY
 
   # syncthing: the device id is its certificate's
@@ -1274,7 +1297,7 @@ generate() {
   # kept until the install succeeds, so a failed run doesn't leave a secrets.json nothing can open
   rm -rf "$(keepDir)"
   install -d -m 700 "$(keepDir)"
-  cp "$TEMP_DIR"/ssh_host_ed25519_key "$TEMP_DIR"/ssh_host_ed25519_key.pub "$(keepDir)/"
+  cp "$TEMP_DIR"/ssh_host_ed25519_key "$TEMP_DIR"/ssh_host_ed25519_key.pub "$TEMP_DIR/age.key" "$(keepDir)/"
   [[ -d $TEMP_DIR/syncthing ]] && cp -r "$TEMP_DIR/syncthing" "$(keepDir)/"
   return 0
 }
@@ -1343,8 +1366,9 @@ writeSecrets() {
   jq -n \
     --arg pw "$hash" \
     --rawfile key "$TEMP_DIR/id_ed25519" \
+    --rawfile age "$TEMP_DIR/user-age.key" \
     --arg tailscale "$tailscale" \
-    '{"user": {"password": $pw, "private-key": $key}}
+    '{"user": {"password": $pw, "private-key": $key, "age-key": $age}}
       + if $tailscale == "" then {} else {"tailscale": {"authkey": $tailscale}} end' \
     > "$FLAKE/hosts/$HOSTNAME/secrets.json"
 
@@ -1738,6 +1762,8 @@ stageFiles() {
   install -d -m 755 "$root${HOST_KEY_PATH%/*}"
   install -m 644 "$TEMP_DIR/ssh_host_ed25519_key.pub" "$root$HOST_KEY_PATH.pub"
   install -m 600 "$TEMP_DIR/ssh_host_ed25519_key" "$root$HOST_KEY_PATH"
+  install -d -m 700 "$root${HOST_AGE_KEY_PATH%/*}"
+  install -m 600 "$TEMP_DIR/age.key" "$root$HOST_AGE_KEY_PATH"
 
   # the installer's Wi-Fi, where core/network.nix keeps it; the stage is copied as root, and
   # NetworkManager skips a connection file that isn't mode 0600
@@ -1750,6 +1776,9 @@ stageFiles() {
   install -d -m 700 "$root${USER_KEY_PATH%/*}"
   install -m 644 "$TEMP_DIR/id_ed25519.pub" "$root$USER_KEY_PATH.pub"
   install -m 600 "$TEMP_DIR/id_ed25519" "$root$USER_KEY_PATH"
+  # staged like the SSH key: sops-nix would make the missing folders root's
+  install -d -m 700 "$root${USER_AGE_KEY_PATH%/*}"
+  install -m 600 "$TEMP_DIR/user-age.key" "$root$USER_AGE_KEY_PATH"
 
   # the checkout, where axon.repo expects it: a clone of the commit that holds this host
   local branch key value

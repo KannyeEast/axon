@@ -37,6 +37,32 @@ where flakes are off, run `nix --extra-experimental-features 'nix-command flakes
 In the cluster repo, `just` lists the everyday commands (switch, deploy, check, update, secrets,
 docs).
 
+## Post-quantum keys: moving an existing host
+
+`secrets.json` is encrypted to post-quantum age keys: the host's in
+`/persist/var/lib/sops-nix/key.txt`, the user's as the secret `user/age-key`. A host installed
+before then has SSH-derived keys and fails evaluation on that secret. Move every host before the
+cluster's `axon` input moves past this change; on the host, in `~/axon-hosts`, while it still runs
+the old system (its `SOPS_AGE_KEY_CMD` opens the file):
+
+```sh
+nix shell nixpkgs#age nixpkgs#jq
+sudo install -d -m 700 /persist/var/lib/sops-nix
+sudo $(command -v age-keygen) -pq -o /persist/var/lib/sops-nix/key.txt
+age-keygen -pq -o ~/age.key
+# .sops.yaml: this host's two keys become these, the user's first
+age-keygen -y ~/age.key; sudo $(command -v age-keygen) -y /persist/var/lib/sops-nix/key.txt
+export SOPS_AGE_KEY_FILE=~/age.key
+sops updatekeys -y hosts/<host>/secrets.json
+# a new data key: copies of the old file can't open the new one
+sops rotate -i hosts/<host>/secrets.json
+jq -Rs . ~/age.key | sops set --value-stdin hosts/<host>/secrets.json '["user"]["age-key"]'
+```
+
+Then switch with the new framework (`just dev <axon checkout or flake reference>`, such as
+`github:KannyeEast/axon/dev`; the old one can't open the file now, so until the cluster's `axon`
+input moves, only that way), delete `~/age.key`, and commit and push. Git history keeps the old file, which the old keys still open: change the values that matter.
+
 ## Working on axon
 
 ```sh

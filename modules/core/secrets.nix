@@ -1,5 +1,5 @@
-# One encrypted secrets.json per host, opened with the SSH host key as age identity: no key file
-# to lose. The user's private key is a secret in it too, so editing needs no extra key material.
+# One secrets.json per host, encrypted to post-quantum age keys: the host's in /persist, the user's
+# a secret in it like the user's SSH key, so editing needs no extra key material.
 # Modules state in axon.secretKinds how install.sh makes a missing secret; none means typed.
 { inputs, lib, ... }:
 {
@@ -9,6 +9,7 @@
       inherit (config.axon) home host user;
       file = host.dir + "/secrets.json";
       exists = lib.pathExists file;
+      keyFile = "/persist/var/lib/sops-nix/key.txt";
     in
     {
       imports = [ inputs.sops-nix.nixosModules.sops ];
@@ -68,12 +69,11 @@
           # JSON is YAML; sops-nix's JSON reader rejects nested keys these files use
           defaultSopsFormat = "yaml";
           validateSopsFiles = false;
+          age.keyFile = keyFile;
+          # the SSH host key opens no file: an identity derived from it isn't post-quantum
+          age.sshKeyPaths = [ ];
         };
-        environment.sessionVariables.SOPS_AGE_KEY_CMD = "ssh-to-age -private-key -i ${home}/.ssh/id_ed25519";
-        environment.systemPackages = [
-          pkgs.sops
-          pkgs.ssh-to-age
-        ];
+        environment.systemPackages = [ pkgs.sops ];
 
         # ── secrets ────────
         sops.secrets."user/private-key" = {
@@ -81,6 +81,15 @@
           owner = user.name;
           mode = "0600";
         };
+        # where sops looks for it by default
+        sops.secrets."user/age-key" = {
+          path = "${home}/.config/sops/age/keys.txt";
+          owner = user.name;
+          mode = "0600";
+        };
+
+        # ── registration ────────
+        axon.services.secrets.backup.paths = [ keyFile ];
 
         # ── checks ────────
         # sops-nix finds a missing key only at boot and then installs none of the host's secrets

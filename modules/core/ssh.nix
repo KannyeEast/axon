@@ -20,7 +20,7 @@ in
         enable = true;
         # deliberate: a lost key must not lock you out of a machine you can't walk to
         settings.PasswordAuthentication = true;
-        # the host key is the machine's identity: it decrypts secrets.json, so it lives in /persist
+        # the host key is the machine's identity to other machines, so it lives in /persist
         hostKeys = [
           {
             path = "/persist/etc/ssh/ssh_host_ed25519_key";

@@ -44,7 +44,8 @@ To change one, change it here in the same commit, with the new reason.
 | Decision | Why |
 |---|---|
 | `defaultSopsFormat = "yaml"` on `.json` files, `validateSopsFiles = false` | sops-nix's JSON reader rejects the nested keys these files use |
-| `secrets.json` holds what the owner enters (`just secrets <host>`, install.sh) or lets install.sh generate, plus the user key install.sh makes; no module generates a value into it, and evaluation names what is missing | chosen: every secret is the owner's call, made once at install or by hand, never by the Nix config |
+| `secrets.json` is encrypted only to post-quantum age keys (a key file per host in /persist, the user's key inside `secrets.json`), not to the SSH keys | ssh-to-age has no post-quantum form; a stored copy of a file encrypted to X25519 opens once quantum computers break X25519, the files sit in a git repo, and a file is only as safe as its weakest recipient |
+| `secrets.json` holds what the owner enters (`just secrets <host>`, install.sh) or lets install.sh generate, plus the user's keys install.sh makes; no module generates a value into it, and evaluation names what is missing | chosen: every secret is the owner's call, made once at install or by hand, never by the Nix config |
 
 ## Services
 

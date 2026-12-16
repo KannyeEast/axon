@@ -18,6 +18,7 @@
           pkgs.gawk
           pkgs.mkpasswd
           pkgs.openssh
+          pkgs.age
           pkgs.sops
           pkgs.ssh-to-age
           pkgs.syncthing
