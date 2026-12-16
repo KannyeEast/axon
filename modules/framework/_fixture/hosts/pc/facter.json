@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "system": "x86_64-linux",
+  "virtualisation": "none",
+  "uefi": { "supported": true },
+  "hardware": {
+    "cpu": [{ "architecture": "x86_64", "vendor_name": "AuthenticAMD" }],
+    "system": { "form_factor": "desktop" }
+  }
+}

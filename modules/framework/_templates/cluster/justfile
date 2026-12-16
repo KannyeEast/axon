@@ -1,0 +1,135 @@
+# Day-to-day commands. `just` lists them.
+flake := justfile_directory()
+host := shell("hostname -s")
+
+alias s := switch
+alias b := boot
+alias c := check
+
+# ── overview ────────
+# This list
+[group("default")]
+default:
+  @just --list
+
+# ── system ────────
+# Rebuild and activate
+[group("system")]
+switch *ARGS: _stage
+  nh os switch --ask {{flake}} {{ARGS}}
+
+# Rebuild, activate on next boot
+[group("system")]
+boot *ARGS: _stage
+  nh os boot --ask {{flake}} {{ARGS}}
+
+# Build and show the changes
+[group("system")]
+build *ARGS: _stage
+  nh os build {{flake}} {{ARGS}}
+
+# Rebuild and activate with the framework from a local checkout of axon
+[group("system")]
+dev AXON *ARGS: _stage
+  nh os switch --ask {{flake}} {{ARGS}} -- --override-input axon {{AXON}}
+
+# Push and deploy to HOST, or to every server; rolls back if it stops answering
+[group("system")]
+deploy HOST="":
+  #!/usr/bin/env bash
+  set -euo pipefail
+  cd {{flake}}
+  if [ -n "$(git status --porcelain)" ]; then
+    echo "just deploy: commit first, so the checkouts match what they run" >&2
+    exit 1
+  fi
+  classes=$(nix eval --json .#nixosConfigurations --apply 'builtins.mapAttrs (_: host: host.config.axon.host.class)')
+  if [ -n "{{HOST}}" ]; then
+    targets=("{{HOST}}")
+  else
+    mapfile -t targets < <(jq -r 'to_entries[] | select(.value == "server") | .key' <<<"$classes")
+  fi
+  git push
+  for target in "${targets[@]}"; do
+    # run on the server itself (a session there): no ssh to itself
+    if [ "$target" = "{{host}}" ]; then
+      git -C ~/axon-hosts pull --ff-only
+      nh os switch .
+      continue
+    fi
+    ssh "$target" git -C axon-hosts pull --ff-only
+    nix run --inputs-from . nixpkgs#deploy-rs -- ".#$target"
+  done
+  # a server's services are also in the gateway's and monitoring's configs
+  for other in $(jq -r 'keys[]' <<<"$classes"); do
+    [[ " ${targets[*]} " == *" $other "* ]] && continue
+    built=$(nix eval --raw ".#nixosConfigurations.$other.config.system.build.toplevel.outPath")
+    if [ "$other" = "{{host}}" ]; then
+      running=$(readlink /run/current-system)
+    elif ! running=$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$other" readlink /run/current-system 2>/dev/null); then
+      echo "$other: unreachable, can't tell whether it changed"
+      continue
+    fi
+    [ "$running" = "$built" ] || echo "$other: changed too; deploy or switch it"
+  done
+
+# Regenerate this machine's facter.json
+[group("system")]
+facter:
+  sudo nix run nixpkgs#nixos-facter > {{flake}}/hosts/{{host}}/facter.json
+
+# ── flake ────────
+# Evaluate every host
+[group("flake")]
+check *ARGS: _stage
+  nix flake check {{flake}} {{ARGS}}
+
+# Move the framework (axon) to its newest commit
+[group("flake")]
+update:
+  nix flake update axon --flake {{flake}}
+
+# Format, then offer to remove dead code
+[group("flake")]
+fmt:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  cd {{flake}}
+  nix fmt
+  if nix run nixpkgs#deadnix -- --fail .; then
+    echo "No dead code."
+  else
+    read -rp "Remove the above? [y/N] " reply
+    if [[ "$reply" =~ ^[Yy]$ ]]; then
+      nix run nixpkgs#deadnix -- --edit .
+    fi
+  fi
+
+# The host.toml / cluster.toml reference
+[group("flake")]
+docs:
+  nix build {{flake}}#options --no-link --print-out-paths | xargs cat \
+    | if command -v bat >/dev/null; then bat -l toml --style=plain; else cat; fi
+
+# ── secrets ────────
+# Edit a host's secrets (this one by default)
+[group("secrets")]
+secrets HOST=host:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  file=hosts/{{HOST}}/secrets.json
+  cd {{flake}}
+  if [ "{{HOST}}" = "{{host}}" ]; then exec sops "$file"; fi
+  # only HOST can decrypt its secrets: sops runs there on this file, the encrypted result comes back
+  trap 'rm -f "$file.new"; ssh {{HOST}} "git -C axon-hosts checkout -- $file"' EXIT
+  ssh {{HOST}} "cat > axon-hosts/$file" <"$file"
+  # 200: closed without a change
+  ssh -t {{HOST}} "cd axon-hosts && sops $file" || [ $? -eq 200 ]
+  ssh {{HOST}} "cat axon-hosts/$file" >"$file.new"
+  [ -s "$file.new" ] && mv "$file.new" "$file"
+
+# ── private helpers ────────
+# Flakes only see files git knows about
+[private]
+_stage:
+  @git -C {{flake}} add --intent-to-add .

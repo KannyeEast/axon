@@ -1,0 +1,30 @@
+// Renovate (modules/features/forge/updates.nix) reads this from the repository's default branch.
+// Its pull requests go into dev, where the check and review workflow merges the clean ones.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  baseBranchPatterns: ["dev"],
+  enabledManagers: ["nix", "custom.regex"],
+  nix: { enabled: true },
+  // the flake inputs follow branches, which only lock file maintenance (nix flake update) moves
+  lockFileMaintenance: { enabled: true, schedule: ["before 6am on monday"] },
+  prConcurrentLimit: 5,
+  customManagers: [
+    {
+      // image = "<registry>/<name>:<tag>@sha256:<digest>" of a container (virtualisation.oci-containers)
+      customType: "regex",
+      managerFilePatterns: ["/\\.nix$/"],
+      matchStrings: [
+        "image = \"(?<depName>[^\":@]+):(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[0-9a-f]{64})\"",
+      ],
+      datasourceTemplate: "docker",
+    },
+  ],
+  packageRules: [
+    {
+      // every flake input in one pull request a week
+      matchManagers: ["nix"],
+      groupName: "flake inputs",
+      schedule: ["before 6am on monday"],
+    },
+  ],
+}

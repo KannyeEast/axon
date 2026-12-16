@@ -1,0 +1,21 @@
+[host]
+class = "server"
+features = ["forge", "gateway", "metrics", "monitoring", "sync", "terminal"]
+state = "26.11"
+key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC root@server"
+
+[user]
+name = "owner"
+email = "owner@example.org"
+key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD owner@server"
+
+[disk.boot]
+devices = ["/dev/disk/by-id/nvme-sample-server"]
+swap = 4
+
+[disk.data]
+devices = ["/dev/disk/by-id/ata-sample-data"]
+spaces = { appdata = true, forgejo = "20G", loki = "5G" }
+
+[sync]
+id = "BAAAAAA-BAAAAAA-BAAAAAA-BAAAAAA-BAAAAAA-BAAAAAA-BAAAAAA-BAAAAAA"

@@ -1,0 +1,17 @@
+[host]
+class = "desktop"
+features = ["browser", "dev", "files", "input", "sync", "terminal"]
+state = "26.11"
+key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA root@pc"
+
+[user]
+name = "owner"
+email = "owner@example.org"
+key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB owner@pc"
+
+[disk.boot]
+devices = ["/dev/disk/by-id/nvme-sample-pc"]
+swap = 8
+
+[sync]
+id = "AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA-AAAAAAA"

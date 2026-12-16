@@ -1,0 +1,19 @@
+# How the machines relate; `just docs` lists every field.
+
+# services are published as <service>.<domain>
+# domain = "example.org"
+
+# who may log in where: the member's user key is authorised on each listed host
+# [ssh]
+# desktop = ["server"]
+
+# folders Syncthing shares between members
+# [sync]
+# notes = ["desktop", "server"]
+
+# every host's checkout gets these remotes; origin is the one pulled from and pushed to
+# [repo]
+# origin = "forgejo"
+#
+# [repo.remotes]
+# forgejo = "forgejo@git.example.org:owner/cluster.git"

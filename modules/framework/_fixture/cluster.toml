@@ -1,0 +1,14 @@
+# The sample cluster the framework's checks evaluate (flake.nix); never installed.
+domain = "example.org"
+
+[ssh]
+pc = ["server"]
+
+[sync]
+notes = ["pc", "server"]
+
+[repo]
+origin = "forgejo"
+
+[repo.remotes]
+forgejo = "forgejo@git.example.org:owner/cluster.git"
