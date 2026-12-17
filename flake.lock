@@ -159,11 +159,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797459600,
-        "narHash": "sha256-LfaEKu+TP20I9bf69bEy1a12+++hUfy2eBSoIFo+jbU=",
+        "lastModified": 1797489604,
+        "narHash": "sha256-8T0+t7FTS2/ATUu2Y5/gxzPFtNnQhsSZgvn/WOzS4p8=",
         "owner": "KannyeEast",
         "repo": "myelin",
-        "rev": "82991b78fd1cb15f187c63df7059c3c0fabe6f5f",
+        "rev": "8049df9c818931302e7c5cddc3a019d15120ae3e",
         "type": "github"
       },
       "original": {
